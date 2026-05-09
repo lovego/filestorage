@@ -2,6 +2,7 @@ package filestorage
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"time"
 
 	"github.com/lovego/errs"
 )
@@ -101,15 +103,28 @@ func (b *Bucket) Download(db DB, resp http.ResponseWriter, file string, object s
 
 func (b *Bucket) writeHeader(db DB, resp http.ResponseWriter, file string) error {
 	row := b.getDB(db).QueryRow(
-		fmt.Sprintf(`SELECT type FROM %s WHERE hash = %s`, b.FilesTable, quote(file)),
+		fmt.Sprintf(`SELECT type, tranformations, created_at FROM %s WHERE hash = %s`, b.FilesTable, quote(file)),
 	)
-	var contentType string
-	if err := row.Scan(&contentType); err != nil && err != sql.ErrNoRows {
+	var (
+		contentType         string
+		tranformationsBytes []byte
+		createdAtBytes      []byte
+	)
+	if err := row.Scan(&contentType, &tranformationsBytes, &createdAtBytes); err != nil && err != sql.ErrNoRows {
 		return err
 	}
 	if contentType != "" {
 		resp.Header().Set("Content-Type", contentType)
-		resp.Header().Set("Expires", "Thu, 31 Dec 2037 23:55:55 GMT")
+		createdAt, err := time.Parse(timeFormat, string(createdAtBytes))
+		if err != nil || createdAt.IsZero() {
+			createdAt = time.Now()
+		}
+		resp.Header().Set("Expires", createdAt.AddDate(10, 0, 0).Format(http.TimeFormat))
+		var tranformations = make(map[string]string)
+		json.Unmarshal(tranformationsBytes, &tranformations)
+		if tranformations["name"] != "" {
+			resp.Header().Set("Content-Disposition", "attachment;filename="+tranformations["name"])
+		}
 	}
 	return nil
 }

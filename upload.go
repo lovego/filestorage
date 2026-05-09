@@ -88,6 +88,8 @@ func (b *Bucket) SaveFiles(
 			return nil, err
 		}
 		files[i].Size = info.Size()
+		files[i].ContentType = specialContentType(paths[i])
+		files[i].Name = filepath.Base(paths[i])
 	}
 
 	return b.Save(db, fileCheck, object, files...)
@@ -95,8 +97,21 @@ func (b *Bucket) SaveFiles(
 
 // File reprents the file to store.
 type File struct {
-	IO   io.ReadSeeker // bytes.Reader and strings.Reader implemented this interface.
-	Size int64
+	IO          io.ReadSeeker // bytes.Reader and strings.Reader implemented this interface.
+	Size        int64
+	ContentType string // Special content type of the file, such as .xlsx/.xls.
+	Name        string // Name of the file
+}
+
+func (f *File) getContentType() (string, error) {
+	if f.ContentType == "" {
+		var err error
+		f.ContentType, err = getContentType(f.IO)
+		if err != nil {
+			return f.ContentType, err
+		}
+	}
+	return f.ContentType, nil
 }
 
 // Save save files into bucket.
